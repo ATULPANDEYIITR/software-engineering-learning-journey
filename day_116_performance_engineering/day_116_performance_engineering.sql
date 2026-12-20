@@ -1,0 +1,25 @@
+/* Performance Benchmark and Bottleneck Assessment | Performance Engineering | PostgreSQL 14+ */
+CREATE SCHEMA IF NOT EXISTS day_116_performance_engineering;
+CREATE TABLE IF NOT EXISTS day_116_performance_engineering.assessments(id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,subject VARCHAR(120) UNIQUE NOT NULL,topic VARCHAR(120) NOT NULL,description TEXT NOT NULL,created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS day_116_performance_engineering.checks(id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,assessment_id BIGINT NOT NULL REFERENCES day_116_performance_engineering.assessments(id) ON DELETE CASCADE,check_type VARCHAR(10) NOT NULL CHECK(check_type IN('metric','control')),check_name VARCHAR(120) NOT NULL,observed NUMERIC(18,4),operator VARCHAR(2),target NUMERIC(18,4),passed BOOLEAN NOT NULL,rationale TEXT NOT NULL,verified_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,CHECK((check_type='metric' AND observed IS NOT NULL AND operator IN('<','<=','==','>=','>') AND target IS NOT NULL) OR (check_type='control' AND observed IS NULL AND operator IS NULL AND target IS NULL)),CHECK(check_type<>'metric' OR CASE operator WHEN '<' THEN observed<target WHEN '<=' THEN observed<=target WHEN '==' THEN observed=target WHEN '>=' THEN observed>=target WHEN '>' THEN observed>target END=passed),UNIQUE(assessment_id,check_name));
+CREATE INDEX IF NOT EXISTS idx_116_checks_assessment ON day_116_performance_engineering.checks(assessment_id);
+CREATE OR REPLACE FUNCTION day_116_performance_engineering.evaluate(p_id BIGINT) RETURNS TABLE(id BIGINT,subject VARCHAR,topic VARCHAR,total BIGINT,passed BIGINT,score NUMERIC,status TEXT,failures JSONB) LANGUAGE SQL STABLE AS $$
+SELECT a.id,a.subject,a.topic,COUNT(k.id),COUNT(k.id)FILTER(WHERE k.passed),COALESCE(ROUND(100.0*COUNT(k.id)FILTER(WHERE k.passed)/NULLIF(COUNT(k.id),0),2),0),CASE WHEN COUNT(k.id)=0 THEN 'NO_EVIDENCE' WHEN BOOL_AND(k.passed) THEN 'PASS' ELSE 'ACTION_REQUIRED' END,COALESCE(JSONB_AGG(JSONB_BUILD_OBJECT('check',k.check_name,'reason',k.rationale))FILTER(WHERE k.id IS NOT NULL AND NOT k.passed),'[]'::JSONB)
+FROM day_116_performance_engineering.assessments a LEFT JOIN day_116_performance_engineering.checks k ON k.assessment_id=a.id WHERE a.id=p_id GROUP BY a.id,a.subject,a.topic;
+$$;
+INSERT INTO day_116_performance_engineering.assessments(subject,topic,description)VALUES("Production platform review","Performance Engineering","A repeatable performance scorecard that combines service-level measurements with engineering process controls.")ON CONFLICT(subject)DO UPDATE SET topic=EXCLUDED.topic,description=EXCLUDED.description;
+INSERT INTO day_116_performance_engineering.checks(assessment_id,check_type,check_name,observed,operator,target,passed,rationale)
+SELECT a.id,v.* FROM day_116_performance_engineering.assessments a CROSS JOIN(VALUES
+('metric',"p95_latency_ms",240,"<=",250,true,"The 95th percentile should remain within the user-facing latency budget."),
+('metric',"p99_latency_ms",510,"<=",500,false,"The 99th percentile reveals slow outliers that averages can conceal."),
+('metric',"error_rate_pct",0.4,"<=",1,true,"The request failure rate should remain below the defined performance test ceiling."),
+('metric',"throughput_requests_per_second",1200,">=",1000,true,"Sustained throughput should meet the workload's forecast demand."),
+('control',"representative_load_profile_defined",NULL,NULL,NULL,true,"Use realistic request mixes, concurrency, data sizes, and dependency behavior."),
+('control',"baseline_benchmark_saved",NULL,NULL,NULL,true,"Retain a comparable baseline so regressions are measurable."),
+('control',"cpu_and_memory_profiling_completed",NULL,NULL,NULL,false,"Use profilers and resource metrics to identify the actual bottleneck before optimizing."),
+('control',"performance_regression_check_automated",NULL,NULL,NULL,true,"Run a consistent performance check for important changes.")
+)v(check_type,check_name,observed,operator,target,passed,rationale)WHERE a.subject="Production platform review"
+ON CONFLICT(assessment_id,check_name)DO UPDATE SET check_type=EXCLUDED.check_type,observed=EXCLUDED.observed,operator=EXCLUDED.operator,target=EXCLUDED.target,passed=EXCLUDED.passed,rationale=EXCLUDED.rationale,verified_at=CURRENT_TIMESTAMP;
+CREATE OR REPLACE VIEW day_116_performance_engineering.report AS SELECT a.id,a.subject,a.topic,COUNT(k.id)total,COUNT(k.id)FILTER(WHERE k.passed)passed,COALESCE(ROUND(100.0*COUNT(k.id)FILTER(WHERE k.passed)/NULLIF(COUNT(k.id),0),2),0)score,CASE WHEN COUNT(k.id)=0 THEN 'NO_EVIDENCE' WHEN BOOL_AND(k.passed) THEN 'PASS' ELSE 'ACTION_REQUIRED' END status FROM day_116_performance_engineering.assessments a LEFT JOIN day_116_performance_engineering.checks k ON k.assessment_id=a.id GROUP BY a.id,a.subject,a.topic;
+SELECT * FROM day_116_performance_engineering.report WHERE subject="Production platform review";
+SELECT e.failures FROM day_116_performance_engineering.assessments a CROSS JOIN LATERAL day_116_performance_engineering.evaluate(a.id)e WHERE a.subject="Production platform review";
