@@ -1,0 +1,23 @@
+"use strict";
+/* Production-Grade Service Platform Capstone Evaluator | Capstone Engineering Project | node day_119_capstone_engineering_project.js */
+const CONFIG={"day":119,"slug":"capstone_engineering_project","title":"Capstone Engineering Project","project":"Production-Grade Service Platform Capstone Evaluator","objective":"Bring requirements, architecture, implementation, testing, security, deployment, and operations together in one reviewable engineering deliverable.","problem":"A capstone should demonstrate an end-to-end engineering lifecycle rather than a collection of disconnected code samples. A production-style system needs a clear problem statement, service and data boundaries, tested APIs, reliable persistence, secure configuration, automated delivery, observability, rollback, and operational documentation.","scenario":"A multi-service order-processing platform is prepared for a controlled production release. The release assessment checks test coverage, API latency, availability, critical vulnerabilities, recovery testing, CI, deployment rollback, telemetry, and operational documentation.","description":"An end-to-end capstone release-readiness scorecard for a production-style distributed application.","rules":[["automated_test_coverage_pct",91,">=",85,"Core business logic and important failure paths should have meaningful automated tests."],["api_p95_latency_ms",220,"<=",250,"The service should meet its user-facing latency budget under representative load."],["measured_availability_pct",99.95,">=",99.9,"The service should meet its defined availability objective in the test window."],["open_critical_vulnerabilities",0,"==",0,"Unresolved critical vulnerabilities must block release or require a formal emergency exception."],["days_since_restore_exercise",25,"<=",30,"A recent restore exercise provides evidence that backup procedures work."]],"controls":[["requirements_and_acceptance_criteria_traceable",true,"Connect user and system requirements to acceptance criteria and test evidence."],["architecture_and_data_flows_documented",true,"Document service boundaries, dependencies, data ownership, and trust boundaries."],["ci_pipeline_runs_required_checks",true,"Run builds, tests, and security checks consistently before release."],["deployment_rollback_proven",false,"Demonstrate a safe rollback or roll-forward path with data compatibility considered."],["monitoring_alerts_and_runbooks_ready",true,"Provide actionable alerts, service dashboards, and operator runbooks."],["privacy_and_data_retention_reviewed",true,"Review sensitive data handling, retention, access, and deletion requirements."]],"focus":["problem framing and requirements","architecture and service boundaries","API and database engineering","automated testing","security review","CI/CD delivery","container and cloud deployment","observability and runbooks","rollback and recovery"],"limitations":"A scorecard cannot validate an entire application. The sample does not deploy services, run tests, scan artifacts, or measure a live system. Replace all sample values with reproducible evidence from the actual capstone."},OPS=new Set(["<","<=","==",">=",">"]);
+function evaluate(config){
+ if(!config.subject.trim()||!config.rules.length||!config.controls.length)throw new TypeError("Subject, metrics, and controls are required.");
+ const findings=[],actions=[];
+ for(const [name,a,op,b,rationale]of config.rules){
+  if(!OPS.has(op)||![a,b].every(x=>typeof x==="number"&&Number.isFinite(x)))throw new TypeError("Invalid metric evidence: "+name);
+  const passed=op==="<"?a<b:op==="<="?a<=b:op==="=="?a===b:op===">="?a>=b:a>b;
+  findings.push({name,type:"metric",passed,observed:a,operator:op,target:b,rationale});if(!passed)actions.push("Remediate "+name+": "+rationale);
+ }
+ for(const [name,passed,rationale]of config.controls){
+  if(typeof passed!=="boolean")throw new TypeError("Control result must be boolean: "+name);
+  findings.push({name,type:"control",passed,rationale});if(!passed)actions.push("Implement or verify "+name+": "+rationale);
+ }
+ const total=findings.length,count=findings.filter(x=>x.passed).length;
+ return {topic:config.title,subject:"Portfolio and capstone review",score_percent:Number((100*count/total).toFixed(2)),
+  passed_checks:count,total_checks:total,status:count===total?"PASS":"ACTION_REQUIRED",findings,
+  recommended_actions:actions,limitations:config.limitations};
+}
+if(require.main===module){try{const r=evaluate(CONFIG);console.log(JSON.stringify(r,null,4));if(r.status!=="PASS")process.exitCode=2;}
+ catch(e){console.error("Assessment error:",e.message);process.exitCode=1;}}
+module.exports={evaluate};

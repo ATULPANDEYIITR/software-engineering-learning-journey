@@ -1,0 +1,28 @@
+/* Production-Grade Service Platform Capstone Evaluator | Capstone Engineering Project | PostgreSQL 14+ */
+CREATE SCHEMA IF NOT EXISTS day_119_capstone_engineering_project;
+CREATE TABLE IF NOT EXISTS day_119_capstone_engineering_project.assessments(id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,subject VARCHAR(120) UNIQUE NOT NULL,topic VARCHAR(120) NOT NULL,description TEXT NOT NULL,created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS day_119_capstone_engineering_project.checks(id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,assessment_id BIGINT NOT NULL REFERENCES day_119_capstone_engineering_project.assessments(id) ON DELETE CASCADE,check_type VARCHAR(10) NOT NULL CHECK(check_type IN('metric','control')),check_name VARCHAR(120) NOT NULL,observed NUMERIC(18,4),operator VARCHAR(2),target NUMERIC(18,4),passed BOOLEAN NOT NULL,rationale TEXT NOT NULL,verified_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,CHECK((check_type='metric' AND observed IS NOT NULL AND operator IN('<','<=','==','>=','>') AND target IS NOT NULL) OR(check_type='control' AND observed IS NULL AND operator IS NULL AND target IS NULL)),CHECK(check_type<>'metric' OR CASE operator WHEN '<' THEN observed<target WHEN '<=' THEN observed<=target WHEN '==' THEN observed=target WHEN '>=' THEN observed>=target WHEN '>' THEN observed>target END=passed),UNIQUE(assessment_id,check_name));
+CREATE INDEX IF NOT EXISTS idx_119_checks_assessment ON day_119_capstone_engineering_project.checks(assessment_id);
+CREATE OR REPLACE FUNCTION day_119_capstone_engineering_project.evaluate(p_id BIGINT) RETURNS TABLE(id BIGINT,subject VARCHAR,topic VARCHAR,total BIGINT,passed BIGINT,score NUMERIC,status TEXT,failures JSONB) LANGUAGE SQL STABLE AS $$
+SELECT a.id,a.subject,a.topic,COUNT(k.id),COUNT(k.id)FILTER(WHERE k.passed),COALESCE(ROUND(100.0*COUNT(k.id)FILTER(WHERE k.passed)/NULLIF(COUNT(k.id),0),2),0),CASE WHEN COUNT(k.id)=0 THEN 'NO_EVIDENCE' WHEN BOOL_AND(k.passed) THEN 'PASS' ELSE 'ACTION_REQUIRED' END,COALESCE(JSONB_AGG(JSONB_BUILD_OBJECT('check',k.check_name,'reason',k.rationale))FILTER(WHERE k.id IS NOT NULL AND NOT k.passed),'[]'::JSONB)
+FROM day_119_capstone_engineering_project.assessments a LEFT JOIN day_119_capstone_engineering_project.checks k ON k.assessment_id=a.id WHERE a.id=p_id GROUP BY a.id,a.subject,a.topic;
+$$;
+INSERT INTO day_119_capstone_engineering_project.assessments(subject,topic,description)VALUES("Portfolio and capstone review","Capstone Engineering Project","An end-to-end capstone release-readiness scorecard for a production-style distributed application.")ON CONFLICT(subject)DO UPDATE SET topic=EXCLUDED.topic,description=EXCLUDED.description;
+INSERT INTO day_119_capstone_engineering_project.checks(assessment_id,check_type,check_name,observed,operator,target,passed,rationale)
+SELECT a.id,v.* FROM day_119_capstone_engineering_project.assessments a CROSS JOIN(VALUES
+('metric',"automated_test_coverage_pct",91,">=",85,true,"Core business logic and important failure paths should have meaningful automated tests."),
+('metric',"api_p95_latency_ms",220,"<=",250,true,"The service should meet its user-facing latency budget under representative load."),
+('metric',"measured_availability_pct",99.95,">=",99.9,true,"The service should meet its defined availability objective in the test window."),
+('metric',"open_critical_vulnerabilities",0,"==",0,true,"Unresolved critical vulnerabilities must block release or require a formal emergency exception."),
+('metric',"days_since_restore_exercise",25,"<=",30,true,"A recent restore exercise provides evidence that backup procedures work."),
+('control',"requirements_and_acceptance_criteria_traceable",NULL,NULL,NULL,true,"Connect user and system requirements to acceptance criteria and test evidence."),
+('control',"architecture_and_data_flows_documented",NULL,NULL,NULL,true,"Document service boundaries, dependencies, data ownership, and trust boundaries."),
+('control',"ci_pipeline_runs_required_checks",NULL,NULL,NULL,true,"Run builds, tests, and security checks consistently before release."),
+('control',"deployment_rollback_proven",NULL,NULL,NULL,false,"Demonstrate a safe rollback or roll-forward path with data compatibility considered."),
+('control',"monitoring_alerts_and_runbooks_ready",NULL,NULL,NULL,true,"Provide actionable alerts, service dashboards, and operator runbooks."),
+('control',"privacy_and_data_retention_reviewed",NULL,NULL,NULL,true,"Review sensitive data handling, retention, access, and deletion requirements.")
+)v(check_type,check_name,observed,operator,target,passed,rationale)WHERE a.subject="Portfolio and capstone review"
+ON CONFLICT(assessment_id,check_name)DO UPDATE SET check_type=EXCLUDED.check_type,observed=EXCLUDED.observed,operator=EXCLUDED.operator,target=EXCLUDED.target,passed=EXCLUDED.passed,rationale=EXCLUDED.rationale,verified_at=CURRENT_TIMESTAMP;
+CREATE OR REPLACE VIEW day_119_capstone_engineering_project.report AS SELECT a.id,a.subject,a.topic,COUNT(k.id)total,COUNT(k.id)FILTER(WHERE k.passed)passed,COALESCE(ROUND(100.0*COUNT(k.id)FILTER(WHERE k.passed)/NULLIF(COUNT(k.id),0),2),0)score,CASE WHEN COUNT(k.id)=0 THEN 'NO_EVIDENCE' WHEN BOOL_AND(k.passed) THEN 'PASS' ELSE 'ACTION_REQUIRED' END status FROM day_119_capstone_engineering_project.assessments a LEFT JOIN day_119_capstone_engineering_project.checks k ON k.assessment_id=a.id GROUP BY a.id,a.subject,a.topic;
+SELECT * FROM day_119_capstone_engineering_project.report WHERE subject="Portfolio and capstone review";
+SELECT e.failures FROM day_119_capstone_engineering_project.assessments a CROSS JOIN LATERAL day_119_capstone_engineering_project.evaluate(a.id)e WHERE a.subject="Portfolio and capstone review";
