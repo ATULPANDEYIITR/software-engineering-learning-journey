@@ -120,7 +120,7 @@ class Day108SecurityEngineering {
             printArray("recommended_actions", recommendations);
             System.out.println("}");
 
-            if (!"PASS".equals(status)) System.exitCode = 2;
+            if (!"PASS".equals(status)) System.exit(2);
         } catch (IllegalArgumentException error) {
             System.err.println("Assessment error: " + error.getMessage());
             System.exit(1);
